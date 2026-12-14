@@ -50,7 +50,7 @@ function changeTheme(themeName) {
     localStorage.setItem('my_media_theme', themeName);
 }
 
-// ---------- ذخیره‌سازی در IndexedDB ----------
+// ---------- IndexedDB ----------
 const MEDIA_DB_NAME = 'media_archive_db';
 const MEDIA_STORE_NAME = 'archive';
 let mediaDbPromise = null;
@@ -72,7 +72,7 @@ function openMediaDB() {
     return mediaDbPromise;
 }
 
-// نرمال‌سازی یک آیتم: مطمئن شو watched <= total است
+// نرمال‌سازی
 function sanitizeItem(item) {
     if (!item || typeof item !== 'object') return null;
     const clean = { ...item };
@@ -90,11 +90,14 @@ function sanitizeItem(item) {
         const watched = Math.min(total, Math.max(0, Number(s?.watchedEpisodes) || 0));
         return { season: Number(s?.season) || i + 1, totalEpisodes: total, watchedEpisodes: watched };
     }) : [];
-    // اگر currentSeason از تعداد فصل‌ها بیشتر بود، اصلاح کن
     if (clean.seasons.length > 0 && clean.currentSeason > clean.seasons.length) {
         clean.currentSeason = clean.seasons.length;
     }
     return clean;
+}
+
+function sanitizeAllItems() {
+    items = items.map(sanitizeItem).filter(Boolean);
 }
 
 async function saveToStorage() {
@@ -113,10 +116,9 @@ async function saveToStorage() {
             localStorage.setItem('my_media_items_v19', JSON.stringify(items));
         } catch (fallbackError) {
             console.error('ذخیره‌سازی جایگزین نیز ناموفق بود:', fallbackError);
-            alert('ذخیره‌سازی انجام نشد؛ فضای مرورگر ممکن است پر باشد. از خروجی JSON پشتیبان بگیر.');
+            alert('ذخیره‌سازی انجام نشد؛ فضای مرورگر ممکن است پر باشد.');
         }
     }
-    // به‌روزرسانی آمار فقط یک بار پس از ذخیره
     updateStatsAndCounts();
 }
 
@@ -130,18 +132,18 @@ async function loadSavedItems() {
             request.onerror = () => reject(request.error);
         });
         if (Array.isArray(saved) && saved.length > 0) {
-            items = saved.map(sanitizeItem).filter(Boolean);
+            items = saved;
         } else {
-            // مهاجرت اطلاعات قدیمی از localStorage، در صورت وجود
             const legacy = localStorage.getItem('my_media_items_v19');
             if (legacy) {
                 try {
                     const parsed = JSON.parse(legacy);
-                    if (Array.isArray(parsed)) items = parsed.map(sanitizeItem).filter(Boolean);
+                    if (Array.isArray(parsed)) items = parsed;
                 } catch (e) { console.warn('localStorage خراب است:', e); }
             }
-            await saveToStorage();
         }
+        sanitizeAllItems(); // 👈 اصلاح خودکار داده‌های قدیمی
+        await saveToStorage();
         updateStatsAndCounts();
     } catch (err) {
         console.error('بازیابی IndexedDB ناموفق بود:', err);
@@ -149,12 +151,12 @@ async function loadSavedItems() {
             const fallback = localStorage.getItem('my_media_items_v19');
             if (fallback) {
                 const parsed = JSON.parse(fallback);
-                if (Array.isArray(parsed)) items = parsed.map(sanitizeItem).filter(Boolean);
+                if (Array.isArray(parsed)) items = parsed;
             }
         } catch (fallbackError) {
             console.error('بازیابی جایگزین ناموفق بود:', fallbackError);
-            alert('خواندن آرشیو ممکن نشد. اگر فایل پشتیبان JSON داری، آن را بازیابی کن.');
         }
+        sanitizeAllItems();
         updateStatsAndCounts();
     }
 }
@@ -171,9 +173,7 @@ function updateStatsAndCounts() {
         if (Object.prototype.hasOwnProperty.call(counts, status) && status !== 'all') {
             counts[status] += 1;
         }
-        if (item.type === 'movie' && status === 'completed') {
-            moviesCompleted += 1;
-        }
+        if (item.type === 'movie' && status === 'completed') moviesCompleted += 1;
         if (item.type === 'series' && Array.isArray(item.seasons)) {
             item.seasons.forEach(season => {
                 totalEps += Number(season?.watchedEpisodes) || 0;
@@ -221,7 +221,6 @@ function shareMediaList() {
         let statusText = { 'plan': 'می‌خواهم ببینم', 'downloaded': 'دانلود شده', 'watching': 'در حال تماشا', 'completed': 'دیده شده' }[item.status];
         text += `${index + 1}. ${item.title} (${item.type === 'movie' ? 'فیلم' : 'سریال'}) - [${statusText}]\n`;
     });
-
     navigator.clipboard.writeText(text).then(() => alert('لیست کپی شد!')).catch(() => alert('خطا در کپی.'));
 }
 
@@ -232,7 +231,6 @@ function openRandomPickerModal() {
 function pickRandomMedia() {
     const typeFilter = document.getElementById('pickerType').value;
     const statusFilter = document.getElementById('pickerStatus').value;
-
     let pool = items.filter(item => {
         let matchType = (typeFilter === 'all') || (item.type === typeFilter);
         let matchStatus = true;
@@ -240,13 +238,11 @@ function pickRandomMedia() {
         else if (statusFilter !== 'all') matchStatus = (item.status === statusFilter);
         return matchType && matchStatus;
     });
-
     const container = document.getElementById('randomPickerContent');
     if (pool.length === 0) {
         container.innerHTML = `<p class="text-sub my-3">هیچ موردی با این فیلترها یافت نشد!</p>`;
         return;
     }
-
     let selected = pool[Math.floor(Math.random() * pool.length)];
     container.innerHTML = `
         <img src="${safeImageUrl(selected.poster)}" class="img-fluid rounded mb-2" style="max-height: 200px;" onerror="this.onerror=null;this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=Poster+Unavailable'">
@@ -258,11 +254,9 @@ function pickRandomMedia() {
 function openCinemaMode(id) {
     const item = items.find(i => i.id === id);
     if (!item) return;
-
     document.getElementById('cinemaPoster').src = safeImageUrl(item.poster);
     document.getElementById('cinemaTitle').innerText = item.title;
     document.getElementById('cinemaDetails').innerText = `${item.type === 'movie' ? 'فیلم سینمایی' : 'سریال'} | سال ${item.year || 'نامشخص'}${item.tmdbRating ? ' | امتیاز TMDB: ' + Number(item.tmdbRating).toFixed(1) : ''}${item.overview ? ' | ' + item.overview : ''}`;
-    
     document.getElementById('cinemaOverlay').classList.add('active');
 }
 
@@ -305,7 +299,7 @@ function markAsWatchedQuick(id) {
     }
 }
 
-// ---------- امتیاز IMDb از OMDb ----------
+// ---------- OMDb / IMDb ----------
 function getOmdbKey() { return localStorage.getItem('omdb_api_key') || sessionStorage.getItem('omdb_api_key') || ''; }
 function saveOmdbKey() {
     const key = document.getElementById('omdbKey')?.value.trim();
@@ -374,7 +368,7 @@ async function resolveImdbId(item) {
                 const ids = await tmdbRequest('/' + mediaType + '/' + tmdbId + '/external_ids');
                 if (ids && ids.imdb_id) { item.tmdbId = Number(tmdbId); return ids.imdb_id; }
             }
-        } catch (e) { /* fall back to exact OMDb title matching */ }
+        } catch (e) {}
     }
     const candidates = [...new Set([item.originalTitle, item.title].filter(Boolean))];
     for (const title of candidates) {
@@ -431,7 +425,7 @@ async function refreshImdbRatings() {
     }
 }
 
-// ---------- امنیت، ذخیره‌سازی و اتصال TMDB ----------
+// ---------- TMDB ----------
 function escapeHTML(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({
         '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
@@ -516,7 +510,7 @@ async function searchTMDB(event) {
             const poster = tmdbPoster(item.poster_path);
             return `<div class="col-6 col-md-4 col-xl-3">
                 <article class="tmdb-result">
-                    <img src="${safeImageUrl(poster)}" alt="پوستر ${escapeHTML(title)}" loading="lazy" onerror="this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=No+Poster'">
+                    <img src="${safeImageUrl(poster)}" alt="پوستر ${escapeHTML(title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=No+Poster'">
                     <div class="tmdb-result-body">
                         <div class="tmdb-result-title">${escapeHTML(title)}</div>
                         <div class="text-sub small">${mediaType === 'movie' ? 'فیلم' : 'سریال'} · ${escapeHTML(formatTMDBYear(date) || 'سال نامشخص')} · ⭐ ${Number(item.vote_average || 0).toFixed(1)}</div>
@@ -742,7 +736,6 @@ function setRating(id, ratingValue) {
 function openEditModal(id) {
     const item = items.find(i => i.id === id);
     if (!item) return;
-
     document.getElementById('editId').value = item.id;
     document.getElementById('editTitle').value = item.title;
     document.getElementById('editYear').value = item.year || '';
@@ -758,7 +751,6 @@ function openEditModal(id) {
     } else {
         editSeriesSec.classList.add('d-none');
     }
-
     new bootstrap.Modal(document.getElementById('editModal')).show();
 }
 
@@ -769,7 +761,7 @@ function saveEdit() {
         item.title = document.getElementById('editTitle').value.trim();
         item.year = document.getElementById('editYear').value.trim();
         item.rating = parseFloat(document.getElementById('editRating').value) || 0;
-        
+
         if (item.type === 'series') {
             let newSeasons = [];
             document.querySelectorAll('.edit-season-ep-input').forEach((input, index) => {
@@ -782,9 +774,7 @@ function saveEdit() {
             item.seasons = newSeasons;
             if (item.currentSeason > newSeasons.length) item.currentSeason = Math.max(1, newSeasons.length);
         }
-
         if (editPosterBase64) item.poster = editPosterBase64;
-
         saveToStorage();
         filterAndRender();
         bootstrap.Modal.getInstance(document.getElementById('editModal')).hide();
@@ -794,10 +784,8 @@ function saveEdit() {
 function updateEpisode(id, delta) {
     const item = items.find(i => i.id === id);
     if (!item || item.type !== 'series' || !Array.isArray(item.seasons)) return;
-
     const sIndex = (item.currentSeason || 1) - 1;
     if (!item.seasons[sIndex]) return;
-
     let currentS = item.seasons[sIndex];
     let newWatched = currentS.watchedEpisodes + delta;
 
@@ -813,7 +801,6 @@ function updateEpisode(id, delta) {
             triggerCongrats(`فصل ${currentS.season}`, `شما فصل ${currentS.season} سریال <strong class="text-main-color">${escapeHTML(item.title)}</strong> را کامل کردید!`);
             if (sIndex + 1 < item.seasons.length) item.currentSeason++;
         }
-
         saveToStorage();
         renderItems();
     }
@@ -843,7 +830,6 @@ function triggerCongrats(titleHeader, bodyHTML) {
     document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
     document.body.classList.remove('modal-open');
     document.body.style.overflow = '';
-    
     new bootstrap.Modal(document.getElementById('congratsModal')).show();
     if (typeof confetti === 'function') confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
 }
@@ -956,7 +942,9 @@ function renderItems() {
             const curSeason = item.seasons[curSIndex] || item.seasons[0];
             let totalEps = 0, watchedEps = 0;
             item.seasons.forEach(s => { totalEps += s.totalEpisodes; watchedEps += s.watchedEpisodes; });
-            const totalPercent = totalEps > 0 ? Math.min(100, Math.round((watchedEps / totalEps) * 100)) : 0;
+            const totalPercent = totalEps > 0
+                ? Math.min(100, Math.round((watchedEps / totalEps) * 100))
+                : 0;
             const seasonPercent = curSeason.totalEpisodes > 0
                 ? Math.min(100, Math.round((curSeason.watchedEpisodes / curSeason.totalEpisodes) * 100))
                 : 0;
@@ -1003,7 +991,7 @@ function renderItems() {
             <div class="glass-card movie-card ${item.pinned ? 'pinned' : ''}">
                 <button class="pin-btn ${item.pinned ? 'active' : ''}" onclick="togglePin(${item.id})" title="سنجاق"><i class="fa-solid fa-thumbtack"></i></button>
                 <div class="poster-container">
-                    <img loading="lazy" src="${safeImageUrl(item.poster)}" class="poster-img" onerror="this.onerror=null;this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=Poster+Unavailable'">
+                    <img loading="lazy" src="${safeImageUrl(item.poster)}" class="poster-img" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=Poster+Unavailable'">
                     <span class="type-badge">${item.type === 'movie' ? 'سینمایی' : 'سریال'}</span>
                     <a class="imdb-score ${item.imdbRating && item.imdbRating !== 'N/A' ? 'has-rating' : 'no-rating'}" ${imdbHref} title="${imdbTitle}" onclick="event.stopPropagation()">
                         <i class="fa-brands fa-imdb"></i><strong>${imdbDisplay}</strong>
