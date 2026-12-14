@@ -28,7 +28,7 @@ const defaultInitialItems = [
   { "id": 27, "title": "فرار از زندان", "type": "series", "status": "plan", "year": "2005", "rating": 0, "poster": "https://m.media-amazon.com/images/M/MV5BMTg3NTkwNzAxOF5BMl5BanBnXkFtZTcwMjM1NjI5MQ@@._V1_FMjpg_UX1000_.jpg", "pinned": false, "seasons": [{"season":1, "totalEpisodes":22, "watchedEpisodes":0},{"season":2, "totalEpisodes":22, "watchedEpisodes":0},{"season":3, "totalEpisodes":13, "watchedEpisodes":0},{"season":4, "totalEpisodes":22, "watchedEpisodes":0},{"season":5, "totalEpisodes":9, "watchedEpisodes":0}], "currentSeason": 1 },
   { "id": 28, "title": "یلواستون", "type": "series", "status": "plan", "year": "2018", "rating": 0, "poster": "https://m.media-amazon.com/images/M/MV5BODdlNjQyOTAtODc3Mi00ODBjLWFkYjAtZTM3ZDEyNTA3MDVkXkEyXkFqcGdeQXVyMTEyMjM2NDc2._V1_FMjpg_UX1000_.jpg", "pinned": false, "seasons": [{"season":1, "totalEpisodes":9, "watchedEpisodes":0},{"season":2, "totalEpisodes":10, "watchedEpisodes":0},{"season":3, "totalEpisodes":10, "watchedEpisodes":0},{"season":4, "totalEpisodes":10, "watchedEpisodes":0},{"season":5, "totalEpisodes":14, "watchedEpisodes":0}], "currentSeason": 1 },
   { "id": 29, "title": "پسران (د بویز)", "type": "series", "status": "downloaded", "year": "2019", "rating": 0, "poster": "https://m.media-amazon.com/images/M/MV5BOTEyNDJhMDAtY2U5Yy00OTNmLTgyYjEtYThkMmFhNjMwNDRhXkEyXkFqcGdeQXVyMTEyMjM2NDc2._V1_FMjpg_UX1000_.jpg", "pinned": false, "seasons": [{"season":1, "totalEpisodes":8, "watchedEpisodes":0},{"season":2, "totalEpisodes":8, "watchedEpisodes":0},{"season":3, "totalEpisodes":8, "watchedEpisodes":0},{"season":4, "totalEpisodes":8, "watchedEpisodes":0}], "currentSeason": 1 },
-  { "id": 30, "title": "واکینگ دد: شهر مرده", "type": "series", "status": "watching", "year": "2023", "rating": 0, "poster": "https://m.media-amazon.com/images/M/MV5BYmJhOGEwZDMtNDM1Yy00MmNmLThjODgtYmQ2YmY1ZDg0ZjljXkEyXkFqcGdeQXVyMTM1MTE1NDMx._V1_FMjpg_UX1000_.jpg", "pinned": false, "seasons": [{"season":1, "totalEpisodes":6, "watchedEpisodes":6},{"season":2, "totalEpisodes":8, "watchedEpisodes":7}], "currentSeason": 2 }
+  { "id": 30, "title": "واکینگ دد: شهر مرده", "type": "series", "status": "watching", "year": "2023", "rating": 0, "poster": "https://m.media-amazon.com/images/M/MV5BYmJhOGEwZDMtNDM1Yy00MmNmLThjODgtYmQ2YmY1ZDg0ZjljXkEyXkFqcGdeQXVyMTM1MTE1NDMx._V1_FMjpg_UX1000_.jpg", "pinned": false, "seasons": [{"season":1, "totalEpisodes":6, "watchedEpisodes":6},{"season":2, "totalEpisodes":8, "watchedEpisodes":6}], "currentSeason": 2 }
 ];
 
 let items = defaultInitialItems.map(item => ({...item, seasons: Array.isArray(item.seasons) ? item.seasons.map(s => ({...s})) : []}));
@@ -50,7 +50,7 @@ function changeTheme(themeName) {
     localStorage.setItem('my_media_theme', themeName);
 }
 
-// ذخیره‌سازی در IndexedDB برای پشتیبانی از آرشیوهای حجیم و پوسترهای Base64
+// ---------- ذخیره‌سازی در IndexedDB ----------
 const MEDIA_DB_NAME = 'media_archive_db';
 const MEDIA_STORE_NAME = 'archive';
 let mediaDbPromise = null;
@@ -72,8 +72,32 @@ function openMediaDB() {
     return mediaDbPromise;
 }
 
+// نرمال‌سازی یک آیتم: مطمئن شو watched <= total است
+function sanitizeItem(item) {
+    if (!item || typeof item !== 'object') return null;
+    const clean = { ...item };
+    clean.id = Number.isFinite(Number(item.id)) ? Number(item.id) : Date.now();
+    clean.title = String(item.title || 'بدون عنوان');
+    clean.type = item.type === 'series' ? 'series' : 'movie';
+    clean.status = ['plan','downloaded','watching','completed'].includes(item.status) ? item.status : 'plan';
+    clean.rating = Math.min(10, Math.max(0, Number(item.rating) || 0));
+    clean.poster = String(item.poster || '');
+    clean.pinned = Boolean(item.pinned);
+    clean.year = item.year ? String(item.year) : '';
+    clean.currentSeason = Math.max(1, parseInt(item.currentSeason, 10) || 1);
+    clean.seasons = Array.isArray(item.seasons) ? item.seasons.map((s, i) => {
+        const total = Math.max(0, Number(s?.totalEpisodes) || 0);
+        const watched = Math.min(total, Math.max(0, Number(s?.watchedEpisodes) || 0));
+        return { season: Number(s?.season) || i + 1, totalEpisodes: total, watchedEpisodes: watched };
+    }) : [];
+    // اگر currentSeason از تعداد فصل‌ها بیشتر بود، اصلاح کن
+    if (clean.seasons.length > 0 && clean.currentSeason > clean.seasons.length) {
+        clean.currentSeason = clean.seasons.length;
+    }
+    return clean;
+}
+
 async function saveToStorage() {
-    updateStatsAndCounts();
     try {
         const db = await openMediaDB();
         await new Promise((resolve, reject) => {
@@ -92,6 +116,8 @@ async function saveToStorage() {
             alert('ذخیره‌سازی انجام نشد؛ فضای مرورگر ممکن است پر باشد. از خروجی JSON پشتیبان بگیر.');
         }
     }
+    // به‌روزرسانی آمار فقط یک بار پس از ذخیره
+    updateStatsAndCounts();
 }
 
 async function loadSavedItems() {
@@ -103,18 +129,19 @@ async function loadSavedItems() {
             request.onsuccess = () => resolve(request.result);
             request.onerror = () => reject(request.error);
         });
-        if (Array.isArray(saved)) {
-            items = saved;
+        if (Array.isArray(saved) && saved.length > 0) {
+            items = saved.map(sanitizeItem).filter(Boolean);
         } else {
             // مهاجرت اطلاعات قدیمی از localStorage، در صورت وجود
             const legacy = localStorage.getItem('my_media_items_v19');
             if (legacy) {
-                const parsed = JSON.parse(legacy);
-                if (Array.isArray(parsed)) items = parsed;
+                try {
+                    const parsed = JSON.parse(legacy);
+                    if (Array.isArray(parsed)) items = parsed.map(sanitizeItem).filter(Boolean);
+                } catch (e) { console.warn('localStorage خراب است:', e); }
             }
             await saveToStorage();
         }
-        // پس از بازیابی آرشیو، آمار داشبورد و شمارنده وضعیت‌ها را تازه‌سازی کن
         updateStatsAndCounts();
     } catch (err) {
         console.error('بازیابی IndexedDB ناموفق بود:', err);
@@ -122,7 +149,7 @@ async function loadSavedItems() {
             const fallback = localStorage.getItem('my_media_items_v19');
             if (fallback) {
                 const parsed = JSON.parse(fallback);
-                if (Array.isArray(parsed)) items = parsed;
+                if (Array.isArray(parsed)) items = parsed.map(sanitizeItem).filter(Boolean);
             }
         } catch (fallbackError) {
             console.error('بازیابی جایگزین ناموفق بود:', fallbackError);
@@ -133,32 +160,20 @@ async function loadSavedItems() {
 }
 
 function updateStatsAndCounts() {
-    // اطمینان از اینکه آرشیو همیشه یک آرایه معتبر است
     const archive = Array.isArray(items) ? items : [];
-    const counts = {
-        all: archive.length,
-        plan: 0,
-        downloaded: 0,
-        watching: 0,
-        completed: 0
-    };
-
+    const counts = { all: archive.length, plan: 0, downloaded: 0, watching: 0, completed: 0 };
     let moviesCompleted = 0;
     let totalEps = 0;
 
     archive.forEach(item => {
         if (!item || typeof item !== 'object') return;
-
-        // یکسان‌سازی وضعیت برای جلوگیری از خطا به‌خاطر فاصله یا حروف بزرگ
         const status = String(item.status || '').trim().toLowerCase();
         if (Object.prototype.hasOwnProperty.call(counts, status) && status !== 'all') {
             counts[status] += 1;
         }
-
         if (item.type === 'movie' && status === 'completed') {
             moviesCompleted += 1;
         }
-
         if (item.type === 'series' && Array.isArray(item.seasons)) {
             item.seasons.forEach(season => {
                 totalEps += Number(season?.watchedEpisodes) || 0;
@@ -166,7 +181,6 @@ function updateStatsAndCounts() {
         }
     });
 
-    // به‌روزرسانی آمار داشبورد
     const setText = (id, value) => {
         const element = document.getElementById(id);
         if (element) element.textContent = String(value);
@@ -183,7 +197,6 @@ function updateStatsAndCounts() {
         : `${totalHours} ساعت`;
     setText('statWatchTime', watchTime);
 
-    // به‌روزرسانی شمارنده کپسول‌های وضعیت
     setText('countAll', counts.all);
     setText('countPlan', counts.plan);
     setText('countDownloaded', counts.downloaded);
@@ -192,6 +205,7 @@ function updateStatsAndCounts() {
 
     return counts;
 }
+
 function resetAllData() {
     if (confirm('آیا مطمئن هستید که می‌خواهید همه اطلاعات را پاک کنید؟')) {
         items = [];
@@ -245,9 +259,9 @@ function openCinemaMode(id) {
     const item = items.find(i => i.id === id);
     if (!item) return;
 
-    document.getElementById('cinemaPoster').src = item.poster;
+    document.getElementById('cinemaPoster').src = safeImageUrl(item.poster);
     document.getElementById('cinemaTitle').innerText = item.title;
-    document.getElementById('cinemaDetails').innerText = `${item.type === 'movie' ? 'فیلم سینمایی' : 'سریال'} | سال ${item.year || 'نامشخص'}${item.tmdbRating ? ' | امتیاز TMDB: ' + item.tmdbRating.toFixed(1) : ''}${item.overview ? ' | ' + item.overview : ''}`;
+    document.getElementById('cinemaDetails').innerText = `${item.type === 'movie' ? 'فیلم سینمایی' : 'سریال'} | سال ${item.year || 'نامشخص'}${item.tmdbRating ? ' | امتیاز TMDB: ' + Number(item.tmdbRating).toFixed(1) : ''}${item.overview ? ' | ' + item.overview : ''}`;
     
     document.getElementById('cinemaOverlay').classList.add('active');
 }
@@ -291,18 +305,26 @@ function markAsWatchedQuick(id) {
     }
 }
 
-
-// ---------- امتیاز معتبر IMDb از فیلد imdbRating سرویس OMDb ----------
-function getOmdbKey() { return sessionStorage.getItem('omdb_api_key') || ''; }
+// ---------- امتیاز IMDb از OMDb ----------
+function getOmdbKey() { return localStorage.getItem('omdb_api_key') || sessionStorage.getItem('omdb_api_key') || ''; }
 function saveOmdbKey() {
     const key = document.getElementById('omdbKey')?.value.trim();
     if (!key) { alert('ابتدا کلید OMDb را وارد کن.'); return; }
-    sessionStorage.setItem('omdb_api_key', key);
+    const permanent = document.getElementById('omdbRemember')?.checked;
+    if (permanent) {
+        localStorage.setItem('omdb_api_key', key);
+        sessionStorage.removeItem('omdb_api_key');
+    } else {
+        sessionStorage.setItem('omdb_api_key', key);
+        localStorage.removeItem('omdb_api_key');
+    }
     document.getElementById('omdbKey').value = '';
-    const status = document.getElementById('imdbStatus'); if (status) status.textContent = 'کلید OMDb برای این نشست ذخیره شد. حالا «به‌روزرسانی IMDb» را بزن.';
+    const status = document.getElementById('imdbStatus');
+    if (status) status.textContent = permanent ? 'کلید OMDb به‌طور دائمی ذخیره شد.' : 'کلید OMDb برای این نشست ذخیره شد.';
 }
 function clearOmdbKey() {
     sessionStorage.removeItem('omdb_api_key');
+    localStorage.removeItem('omdb_api_key');
     const field = document.getElementById('omdbKey'); if (field) field.value = '';
     const status = document.getElementById('imdbStatus'); if (status) status.textContent = 'کلید OMDb پاک شد.';
 }
@@ -315,15 +337,19 @@ async function omdbRequest(params) {
     if (!key) throw new Error('برای دریافت امتیاز IMDb، ابتدا کلید رایگان OMDb را در «تنظیمات اتصال» وارد کن.');
     const url = new URL('https://www.omdbapi.com/');
     url.search = new URLSearchParams({...params, apikey:key}).toString();
-    const response = await fetch(url.toString());
-    if (!response.ok) throw new Error('ارتباط با سرویس امتیاز IMDb ناموفق بود.');
+    let response;
+    try {
+        response = await fetch(url.toString());
+    } catch (networkErr) {
+        throw new Error('اتصال به اینترنت برقرار نیست یا سرویس OMDb در دسترس نیست.');
+    }
+    if (!response.ok) throw new Error('ارتباط با سرویس امتیاز IMDb ناموفق بود (کد ' + response.status + ').');
     const data = await response.json();
     if (data.Response === 'False') return null;
     return data;
 }
 async function resolveImdbId(item) {
     if (item.imdbID) return item.imdbID;
-    // Resolve legacy Persian titles through TMDB first, then read the IMDb rating by IMDb ID.
     if (getTMDBToken()) {
         try {
             const mediaType = item.type === 'series' ? 'tv' : 'movie';
@@ -359,7 +385,6 @@ async function resolveImdbId(item) {
         const wanted = normalizeMediaTitle(title);
         const returned = normalizeMediaTitle(found.Title);
         const yearMatch = !item.year || !found.Year || String(found.Year).slice(0,4) === String(item.year);
-        // Accept only a strong title match; never attach a similarly named work's score.
         if ((wanted === returned || wanted.includes(returned) || returned.includes(wanted)) && yearMatch) return found.imdbID;
     }
     return null;
@@ -393,12 +418,12 @@ async function refreshImdbRatings() {
                     item.imdbLastUpdated = new Date().toISOString();
                     updated++;
                 } else { item.imdbRating = null; item.imdbID = imdbId; missing++; }
-            } catch (e) { failed++; }
+            } catch (e) { failed++; console.warn('خطا در دریافت امتیاز:', item.title, e); }
             await waitMs(280);
         }
         await saveToStorage();
         filterAndRender();
-        if (status) status.textContent = `پایان به‌روزرسانی: ${updated} امتیاز دریافت شد، ${missing} اثر امتیاز/تطبیق معتبر نداشت، ${failed} خطا.`;
+        if (status) status.textContent = `پایان به‌روزرسانی: ${updated} امتیاز دریافت شد، ${missing} اثر تطبیق نداشت، ${failed} خطا.`;
     } catch (error) {
         if (status) status.textContent = error.message || 'دریافت امتیازها با خطا روبه‌رو شد.';
     } finally {
@@ -418,26 +443,39 @@ function safeImageUrl(value) {
     return 'https://placehold.co/300x450/0d1b2a/d6b56d?text=No+Poster';
 }
 function getTMDBToken() {
-    return sessionStorage.getItem('tmdb_read_token') || '';
+    return localStorage.getItem('tmdb_read_token') || sessionStorage.getItem('tmdb_read_token') || '';
 }
 function saveTMDBToken() {
     const token = document.getElementById('tmdbToken').value.trim();
     if (!token) { alert('ابتدا توکن را وارد کن.'); return; }
-    sessionStorage.setItem('tmdb_read_token', token);
+    const permanent = document.getElementById('tmdbRemember')?.checked;
+    if (permanent) {
+        localStorage.setItem('tmdb_read_token', token);
+        sessionStorage.removeItem('tmdb_read_token');
+    } else {
+        sessionStorage.setItem('tmdb_read_token', token);
+        localStorage.removeItem('tmdb_read_token');
+    }
     document.getElementById('tmdbToken').value = '';
-    document.getElementById('tmdbStatus').textContent = 'توکن برای این نشست ذخیره شد.';
+    document.getElementById('tmdbStatus').textContent = permanent ? 'توکن به‌طور دائمی ذخیره شد.' : 'توکن برای این نشست ذخیره شد.';
 }
 function clearTMDBToken() {
     sessionStorage.removeItem('tmdb_read_token');
+    localStorage.removeItem('tmdb_read_token');
     document.getElementById('tmdbToken').value = '';
     document.getElementById('tmdbStatus').textContent = 'توکن اتصال پاک شد.';
 }
 async function tmdbRequest(path) {
     const token = getTMDBToken();
     if (!token) throw new Error('برای استفاده از جستجوی آنلاین، از بخش «تنظیمات اتصال» توکن TMDB را وارد کن.');
-    const response = await fetch('https://api.themoviedb.org/3' + path, {
-        headers: { Authorization: 'Bearer ' + token, accept: 'application/json' }
-    });
+    let response;
+    try {
+        response = await fetch('https://api.themoviedb.org/3' + path, {
+            headers: { Authorization: 'Bearer ' + token, accept: 'application/json' }
+        });
+    } catch (networkErr) {
+        throw new Error('اتصال به اینترنت برقرار نیست یا سرویس TMDB در دسترس نیست.');
+    }
     if (response.status === 401) throw new Error('توکن معتبر نیست. توکن API Read Access را دوباره بررسی کن.');
     if (response.status === 429) throw new Error('درخواست‌ها زیاد شده‌اند؛ کمی بعد دوباره امتحان کن.');
     if (!response.ok) throw new Error('ارتباط با TMDB ناموفق بود (' + response.status + ').');
@@ -742,7 +780,7 @@ function saveEdit() {
                 newSeasons.push({ season: seasonNum, totalEpisodes: newTotal, watchedEpisodes: watched });
             });
             item.seasons = newSeasons;
-            if (item.currentSeason > newSeasons.length) item.currentSeason = newSeasons.length;
+            if (item.currentSeason > newSeasons.length) item.currentSeason = Math.max(1, newSeasons.length);
         }
 
         if (editPosterBase64) item.poster = editPosterBase64;
@@ -768,7 +806,7 @@ function updateEpisode(id, delta) {
         let totalEps = 0, watchedEps = 0;
         item.seasons.forEach(s => { totalEps += s.totalEpisodes; watchedEps += s.watchedEpisodes; });
 
-        if (watchedEps === totalEps && delta > 0) {
+        if (watchedEps === totalEps && totalEps > 0 && delta > 0) {
             item.status = 'completed';
             triggerCongrats('تمام سریال', `شما تمام قسمت‌های سریال <strong class="text-main-color">${escapeHTML(item.title)}</strong> را به پایان رساندید!`);
         } else if (newWatched === currentS.totalEpisodes && delta > 0) {
@@ -790,7 +828,11 @@ function setWatchedEpisode(id, value) {
     season.watchedEpisodes = next;
     const total = item.seasons.reduce((sum, s) => sum + (Number(s.totalEpisodes) || 0), 0);
     const watched = item.seasons.reduce((sum, s) => sum + (Number(s.watchedEpisodes) || 0), 0);
-    item.status = total > 0 && watched >= total ? 'completed' : (watched > 0 ? 'watching' : item.status);
+    if (total > 0 && watched >= total) {
+        item.status = 'completed';
+    } else if (watched > 0) {
+        item.status = 'watching';
+    }
     saveToStorage();
     renderItems();
 }
@@ -808,7 +850,12 @@ function triggerCongrats(titleHeader, bodyHTML) {
 
 function changeCurrentSeason(id, seasonNum) {
     const item = items.find(i => i.id === id);
-    if (item) { item.currentSeason = parseInt(seasonNum); saveToStorage(); renderItems(); }
+    if (item) {
+        const maxSeason = item.seasons?.length || 1;
+        item.currentSeason = Math.min(maxSeason, Math.max(1, parseInt(seasonNum) || 1));
+        saveToStorage();
+        renderItems();
+    }
 }
 
 function deleteItem(id) {
@@ -840,20 +887,11 @@ function importData(e) {
             if (!imported.every(item => item && typeof item === 'object' && typeof item.title === 'string')) {
                 throw new Error('ساختار یکی از موارد آرشیو معتبر نیست.');
             }
-            items = imported.map((item, index) => ({
+            items = imported.map((item, index) => sanitizeItem({
                 ...item,
                 id: Number.isFinite(Number(item.id)) ? Number(item.id) : Date.now() + index,
-                title: String(item.title || 'بدون عنوان'),
-                type: item.type === 'series' ? 'series' : 'movie',
-                status: ['plan','downloaded','watching','completed'].includes(item.status) ? item.status : 'plan',
-                rating: Math.min(10, Math.max(0, Number(item.rating) || 0)),
-                poster: String(item.poster || ''),
-                seasons: Array.isArray(item.seasons) ? item.seasons.map((season, i) => ({season:Number(season.season)||i+1,totalEpisodes:Math.max(0,Number(season.totalEpisodes)||0),watchedEpisodes:Math.min(Math.max(0,Number(season.totalEpisodes)||0),Math.max(0,Number(season.watchedEpisodes)||0))})) : [],
-                pinned: Boolean(item.pinned)
-            }));
-            updateStatsAndCounts();
+            })).filter(Boolean);
             await saveToStorage();
-            updateStatsAndCounts();
             filterAndRender();
             alert('آرشیو با موفقیت بازیابی شد.');
         } catch(err) {
@@ -885,6 +923,7 @@ function filterAndRender() {
         if (sortBy === 'oldest') return a.id - b.id;
         if (sortBy === 'highest') return (b.rating || 0) - (a.rating || 0);
         if (sortBy === 'lowest') return (a.rating || 0) - (b.rating || 0);
+        return 0;
     });
 
     renderItems();
@@ -906,18 +945,21 @@ function renderItems() {
 
     const pageItems = filteredItems.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
-    pageItems.forEach(item => {
+    pageItems.forEach((item, idx) => {
         const col = document.createElement('div');
         col.className = 'col-md-4 col-sm-6';
-        col.style.setProperty('--card-index', String((filteredItems.indexOf(item) % itemsPerPage)));
+        col.style.setProperty('--card-index', String(idx));
 
         let seriesControlHTML = '';
         if (item.type === 'series' && item.seasons && item.seasons.length > 0) {
-            const curSIndex = (item.currentSeason || 1) - 1;
+            const curSIndex = Math.min((item.currentSeason || 1) - 1, item.seasons.length - 1);
             const curSeason = item.seasons[curSIndex] || item.seasons[0];
             let totalEps = 0, watchedEps = 0;
             item.seasons.forEach(s => { totalEps += s.totalEpisodes; watchedEps += s.watchedEpisodes; });
-            const totalPercent = totalEps > 0 ? Math.round((watchedEps / totalEps) * 100) : 0;
+            const totalPercent = totalEps > 0 ? Math.min(100, Math.round((watchedEps / totalEps) * 100)) : 0;
+            const seasonPercent = curSeason.totalEpisodes > 0
+                ? Math.min(100, Math.round((curSeason.watchedEpisodes / curSeason.totalEpisodes) * 100))
+                : 0;
 
             let seasonOptions = item.seasons.map(s => `<option value="${s.season}" ${s.season === item.currentSeason ? 'selected' : ''}>فصل ${s.season}</option>`).join('');
 
@@ -932,8 +974,8 @@ function renderItems() {
                             <button class="btn btn-outline-light py-0 px-2 fw-bold" onclick="updateEpisode(${item.id}, 1)" title="یک قسمت جلو">+</button>
                         </div>
                     </div>
-                    <div class="d-flex justify-content-between series-progress-label"><span>پیشرفت فصل ${curSeason.season}</span><strong>${curSeason.totalEpisodes > 0 ? Math.round(curSeason.watchedEpisodes / curSeason.totalEpisodes * 100) : 0}%</strong></div>
-                    <div class="progress mb-2"><div class="progress-bar" style="width: ${curSeason.totalEpisodes > 0 ? (curSeason.watchedEpisodes / curSeason.totalEpisodes) * 100 : 0}%"></div></div>
+                    <div class="d-flex justify-content-between series-progress-label"><span>پیشرفت فصل ${curSeason.season}</span><strong>${seasonPercent}%</strong></div>
+                    <div class="progress mb-2"><div class="progress-bar" style="width: ${seasonPercent}%"></div></div>
                     <div class="d-flex justify-content-between series-progress-label"><span>پیشرفت کل سریال</span><strong>${totalPercent}%</strong></div>
                     <div class="progress"><div class="progress-bar" style="width:${totalPercent}%"></div></div>
                 </div>
@@ -949,14 +991,22 @@ function renderItems() {
             starsHTML += `<div class="star-box" onclick="handleStarClick(event, ${item.id}, ${i})">${icon}</div>`;
         }
 
+        const imdbDisplay = item.imdbRating && item.imdbRating !== 'N/A' ? escapeHTML(item.imdbRating) : '—';
+        const imdbTitle = item.imdbRating && item.imdbRating !== 'N/A'
+            ? 'امتیاز ثبت‌شده در IMDb'
+            : 'امتیاز IMDb هنوز دریافت نشده؛ از تنظیمات اتصال کلید OMDb را وارد کن.';
+        const imdbHref = item.imdbID
+            ? `href="https://www.imdb.com/title/${escapeHTML(item.imdbID)}/" target="_blank" rel="noopener"`
+            : 'href="javascript:void(0)"';
+
         col.innerHTML = `
             <div class="glass-card movie-card ${item.pinned ? 'pinned' : ''}">
                 <button class="pin-btn ${item.pinned ? 'active' : ''}" onclick="togglePin(${item.id})" title="سنجاق"><i class="fa-solid fa-thumbtack"></i></button>
                 <div class="poster-container">
                     <img loading="lazy" src="${safeImageUrl(item.poster)}" class="poster-img" onerror="this.onerror=null;this.src='https://placehold.co/300x450/0d1b2a/d6b56d?text=Poster+Unavailable'">
                     <span class="type-badge">${item.type === 'movie' ? 'سینمایی' : 'سریال'}</span>
-                    <a class="imdb-score ${item.imdbRating && item.imdbRating !== 'N/A' ? 'has-rating' : 'no-rating'}" ${item.imdbID ? `href="https://www.imdb.com/title/${escapeHTML(item.imdbID)}/" target="_blank" rel="noopener"` : 'href="javascript:void(0)"'} title="${item.imdbRating && item.imdbRating !== 'N/A' ? 'امتیاز ثبت‌شده در IMDb' : 'امتیاز IMDb هنوز دریافت نشده'}" onclick="event.stopPropagation()">
-                        <i class="fa-brands fa-imdb"></i><strong>${item.imdbRating && item.imdbRating !== 'N/A' ? escapeHTML(item.imdbRating) : '—'}</strong>
+                    <a class="imdb-score ${item.imdbRating && item.imdbRating !== 'N/A' ? 'has-rating' : 'no-rating'}" ${imdbHref} title="${imdbTitle}" onclick="event.stopPropagation()">
+                        <i class="fa-brands fa-imdb"></i><strong>${imdbDisplay}</strong>
                     </a>
                 </div>
                 <div class="card-content">
@@ -1013,13 +1063,28 @@ function renderPagination(totalPages) {
     if (totalPages <= 1) { nav.classList.add('d-none'); return; }
     nav.classList.remove('d-none');
     for (let i = 1; i <= totalPages; i++) {
-        ul.innerHTML += `<li class="page-item ${i === currentPage ? 'active' : ''}"><a class="page-link" href="#" onclick="currentPage=${i}; renderItems(); return false;">${i}</a></li>`;
+        const li = document.createElement('li');
+        li.className = `page-item ${i === currentPage ? 'active' : ''}`;
+        const a = document.createElement('a');
+        a.className = 'page-link';
+        a.href = '#';
+        a.textContent = i;
+        a.addEventListener('click', (e) => {
+            e.preventDefault();
+            currentPage = i;
+            filterAndRender();
+        });
+        li.appendChild(a);
+        ul.appendChild(li);
     }
 }
 
+// ---------- راه‌اندازی ----------
 toggleTypeFields();
 document.getElementById('tmdbSearchForm').addEventListener('submit', searchTMDB);
-document.getElementById('tmdbToken').value = getTMDBToken();
+const tmdbTokenField = document.getElementById('tmdbToken');
+if (tmdbTokenField) tmdbTokenField.value = '';
+
 loadSavedItems().then(() => {
     updateStatsAndCounts();
     filterAndRender();
